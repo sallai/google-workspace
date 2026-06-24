@@ -44,7 +44,7 @@ DEFAULT_TOKEN_FILE = APP_DIR / "token.json"
 SCOPES = [
     "https://www.googleapis.com/auth/calendar.readonly",
     "https://www.googleapis.com/auth/documents.readonly",
-    "https://www.googleapis.com/auth/drive.readonly",
+    "https://www.googleapis.com/auth/drive",
     "https://www.googleapis.com/auth/gmail.readonly",
 ]
 AUTH_SETUP_STATUSES = {401, 403}

@@ -81,3 +81,5 @@ If a needed Google Workspace capability is missing:
 6. Re-run the updated CLI and verify the original Google Workspace task succeeds.
 
 When changing `scripts/google-workspace-cli`, keep it as a single file. Dependencies must be declared in the PEP 723 block and execution must remain through `uv`.
+
+The CLI periodically checks (at most once every 24h, via a lightweight `git ls-remote` against its own submodule repo) whether a newer commit exists upstream, and prints a one-line notice to stderr if so — it never auto-updates. If you see that notice, or the user asks you to update this skill, pull the latest commit into `.claude/skills/google-workspace` and bump the submodule pointer in the parent repo (see that repo's own submodule-sync instructions).

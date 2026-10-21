@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import configparser
 import datetime as dt
+import io
 import json
 import os
 import subprocess
@@ -30,6 +31,7 @@ from google.oauth2.credentials import Credentials
 from google_auth_oauthlib.flow import InstalledAppFlow
 from googleapiclient.discovery import build
 from googleapiclient.errors import HttpError
+from googleapiclient.http import MediaIoBaseDownload
 
 
 APP_DIR = Path.home() / ".google-workspace"
@@ -334,6 +336,51 @@ def add_drive_parser(subparsers: argparse._SubParsersAction[argparse.ArgumentPar
     search.add_argument("--mime-type", metavar="TYPE", help="Filter by MIME type.")
     search.add_argument("--max-results", type=int, default=25)
     search.set_defaults(func=cmd_drive_search)
+
+    download = drive_sub.add_parser("download", help="Download a Drive file's binary content to a local path.")
+    download.add_argument("file_id", help="Drive file ID (or a drive.google.com URL containing one).")
+    download.add_argument("output", help="Local path to write the downloaded file to.")
+    download.add_argument(
+        "--export-mime-type",
+        metavar="TYPE",
+        help="For native Google Docs/Sheets/Slides files: MIME type to export to (e.g. application/pdf). Not needed for binary files like PDFs already stored in Drive.",
+    )
+    download.set_defaults(func=cmd_drive_download)
+
+
+def extract_drive_file_id(value: str) -> str:
+    """Accept a bare Drive file ID or a drive.google.com URL and return the file ID."""
+    import re
+
+    match = re.search(r"/d/([a-zA-Z0-9_-]{10,})", value)
+    if match:
+        return match.group(1)
+    match = re.search(r"[?&]id=([a-zA-Z0-9_-]{10,})", value)
+    if match:
+        return match.group(1)
+    return value
+
+
+def cmd_drive_download(client: GoogleWorkspaceClient, args: argparse.Namespace) -> int:
+    service = client.service("drive", "v3")
+    file_id = extract_drive_file_id(args.file_id)
+    if args.export_mime_type:
+        request = service.files().export_media(fileId=file_id, mimeType=args.export_mime_type)
+    else:
+        request = service.files().get_media(fileId=file_id, supportsAllDrives=True)
+
+    buffer = io.BytesIO()
+    downloader = MediaIoBaseDownload(buffer, request)
+    done = False
+    while not done:
+        _status, done = downloader.next_chunk()
+
+    output_path = Path(args.output)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    output_path.write_bytes(buffer.getvalue())
+
+    emit_json({"file_id": file_id, "output": str(output_path), "bytes_written": output_path.stat().st_size})
+    return 0
 
 
 def cmd_setup(_client: GoogleWorkspaceClient | None, args: argparse.Namespace) -> int:

@@ -54,7 +54,7 @@ DEFAULT_CLIENT_SECRET_FILE = APP_DIR / "client_secret.json"
 DEFAULT_TOKEN_FILE = APP_DIR / "token.json"
 
 SCOPES = [
-    "https://www.googleapis.com/auth/calendar.readonly",
+    "https://www.googleapis.com/auth/calendar",
     "https://www.googleapis.com/auth/documents.readonly",
     "https://www.googleapis.com/auth/drive",
     "https://www.googleapis.com/auth/gmail.readonly",
@@ -562,14 +562,27 @@ def get_credentials(interactive: bool = False) -> Credentials:
     client_secret_file = Path(config["client_secret_file"]).expanduser()
     token_file = Path(config["token_file"]).expanduser()
     credentials = None
+    granted_scopes: set[str] | None = None
 
     if token_file.exists():
+        try:
+            stored = json.loads(token_file.read_text(encoding="utf-8"))
+            granted_scopes = set(stored.get("scopes") or [])
+        except (json.JSONDecodeError, OSError):
+            granted_scopes = None
         credentials = Credentials.from_authorized_user_file(str(token_file), SCOPES)
 
-    if credentials and credentials.valid:
+    # A token that is unexpired but missing a newly-added scope (e.g. after this
+    # script's SCOPES list grows) is NOT sufficient: Credentials.valid only checks
+    # expiry/presence, not scope coverage, so without this check a still-valid
+    # under-scoped token would silently short-circuit auth login and every API
+    # call needing the new scope would fail with ACCESS_TOKEN_SCOPE_INSUFFICIENT.
+    scopes_sufficient = granted_scopes is not None and set(SCOPES).issubset(granted_scopes)
+
+    if credentials and credentials.valid and scopes_sufficient:
         return credentials
 
-    if credentials and credentials.expired and credentials.refresh_token:
+    if credentials and credentials.expired and credentials.refresh_token and scopes_sufficient:
         credentials.refresh(Request())
         write_token(token_file, credentials)
         return credentials
